@@ -43,7 +43,7 @@ export function RankingWorkspace({ works, methodologyVersion, sourceSnapshotVers
 
 function EmptyRankingWorkspace() {
   return <section className="ranking-workspace" aria-label="AnimeRank">
-    <header className="ranking-masthead"><p className="ranking-kicker">PUBLIC ANIMATION INDEX</p><h1>AnimeRank</h1><p>公开作品资料与可复核排序，个人进度仅保留在本地。</p></header>
+    <header className="ranking-masthead"><div className="masthead-utility"><span className="pwe-subbrand"><img className="pwe-subbrand-mark is-light" src="/brand/compact-on-light.svg" alt="" aria-hidden="true" /><img className="pwe-subbrand-mark is-dark" src="/brand/compact-on-dark.svg" alt="" aria-hidden="true" /><span className="pwe-subbrand-parent">PWE</span><span className="pwe-subbrand-sep" aria-hidden="true" /><span className="pwe-subbrand-name">AnimeRank</span></span></div><h1>AnimeRank</h1><p>公开作品资料与可复核排序，个人进度仅保留在本地。</p></header>
     <p className="ranking-empty" role="status">榜单数据准备中</p>
   </section>;
 }
@@ -237,7 +237,7 @@ function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-t
   };
 
   return <section ref={workspaceRef} className="ranking-workspace" data-page-jump-target="page-start" aria-label="AnimeRank">
-    <header className="ranking-masthead"><div className="masthead-utility"><p className="ranking-kicker">PUBLIC ANIMATION INDEX</p><ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === "light" ? "dark" : "light")} /></div><h1>AnimeRank</h1><p>公开作品资料与可复核排序，个人进度仅保留在本地。</p></header>
+    <header className="ranking-masthead"><div className="masthead-utility"><span className="pwe-subbrand"><img className="pwe-subbrand-mark is-light" src="/brand/compact-on-light.svg" alt="" aria-hidden="true" /><img className="pwe-subbrand-mark is-dark" src="/brand/compact-on-dark.svg" alt="" aria-hidden="true" /><span className="pwe-subbrand-parent">PWE</span><span className="pwe-subbrand-sep" aria-hidden="true" /><span className="pwe-subbrand-name">AnimeRank</span></span><ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === "light" ? "dark" : "light")} /></div><h1>AnimeRank</h1><p>公开作品资料与可复核排序，个人进度仅保留在本地。</p></header>
     <PrivateSummary works={works} records={records} onStatusSelect={applyInsightStatus} onGenreSelect={applyInsightGenre} onStudioSelect={applyStudioFilter} />
     <section className="data-tools" aria-label="备份与同步"><div className="section-heading"><div><h2>备份与同步</h2><p>个人标记默认仅保存在此浏览器。</p></div><span>数据由你掌握</span></div><div className="data-tools-grid"><section className="data-tool data-tool-backup" aria-label="本地备份"><div className="data-tool-copy"><h3>本地备份</h3><p>导出或恢复 JSON 个人标记。</p></div><div className="backup-actions"><button type="button" onClick={downloadBackup}>导出备份</button><label>导入备份<input type="file" accept="application/json,.json" onChange={importBackup} /></label></div>{pendingBackup && <div className="backup-confirm" role="group" aria-label="确认导入方式"><p>备份已验证，选择导入方式：</p><button type="button" onClick={() => void confirmImport("merge")}>合并导入</button><button type="button" onClick={() => void confirmImport("replace")}>替换现有数据</button></div>}</section><section className="data-tool data-tool-sync" aria-label="私密同步"><div className="data-tool-copy"><h3>私密同步 <small>可选 · 端到端加密</small></h3></div><SyncSettings heading={false} syncBaseUrl={syncBaseUrl} syncStatus={syncStatus} onSyncNow={() => void runSync(recordsRef.current)} onVaultChange={handleVaultChange} /></section></div></section>
     <p className="save-status" role="status" aria-live="polite">{saveStatus}</p>

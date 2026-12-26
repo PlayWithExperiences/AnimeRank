@@ -251,3 +251,18 @@ dialog > button:disabled { cursor: not-allowed; opacity: .5; }
   .mobile-work-detail p { margin: 0 0 8px; }
   .work-facts { grid-template-columns: 1fr; }
 }
+
+/* PWE V5-Bold responsive sub-brand lockup: [Mark] PWE | AnimeRank -> [Mark] | AnimeRank (<=640px) */
+.pwe-subbrand { display: inline-flex; align-items: center; color: var(--foreground); white-space: nowrap; flex: none; }
+.pwe-subbrand-mark { height: 26px; width: auto; display: block; flex: none; }
+.pwe-subbrand-mark.is-dark { display: none; }
+:root[data-theme="dark"] .pwe-subbrand-mark.is-light { display: none; }
+:root[data-theme="dark"] .pwe-subbrand-mark.is-dark { display: block; }
+.pwe-subbrand-parent { margin-left: 8px; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; line-height: 1; }
+.pwe-subbrand-sep { display: inline-block; width: 1px; height: 16px; margin: 0 10px; background: var(--rule); flex: none; }
+.pwe-subbrand-name { font-size: 14px; font-weight: 500; line-height: 1; color: var(--muted); }
+@media (max-width: 640px) {
+  .pwe-subbrand-parent { display: none; }
+  .pwe-subbrand-mark { height: 22px; }
+  .pwe-subbrand-sep { height: 14px; margin: 0 8px; }
+}

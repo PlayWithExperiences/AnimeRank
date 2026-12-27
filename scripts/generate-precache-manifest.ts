@@ -13,7 +13,7 @@ export function isPrecacheableAppShellPath(path: string): boolean {
   if (/(^|\/)(api|recovery|vault|progress|sync-credential)(?:\/|\.|-|$)/i.test(normalized)) return false;
   if (normalized === "sw.js" || normalized === "precache-manifest.js") return false;
 
-  return normalized.startsWith("assets/") || [
+  return normalized.startsWith("assets/") || normalized.startsWith("brand/") || [
     "offline.html",
     "manifest.webmanifest",
     "app-icon-192.png",

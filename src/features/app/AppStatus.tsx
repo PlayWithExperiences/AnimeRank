@@ -2,11 +2,17 @@
 
 import { useEffect, useState } from "react";
 
+import { DEFAULT_LANG, useLanguage, type Lang } from "../i18n/lang.ts";
+import { getMessages } from "../i18n/messages.ts";
+
 interface AppStatusProps {
   syncBaseUrl: string;
+  initialLang?: Lang;
 }
 
-export function AppStatus({ syncBaseUrl }: AppStatusProps) {
+export function AppStatus({ syncBaseUrl, initialLang = DEFAULT_LANG }: AppStatusProps) {
+  const { lang } = useLanguage(initialLang);
+  const m = getMessages(lang);
   const [online, setOnline] = useState(true);
   const [offlineShell, setOfflineShell] = useState<"checking" | "ready">("checking");
   const remoteSyncConfigured = syncBaseUrl.trim() !== "";
@@ -30,14 +36,7 @@ export function AppStatus({ syncBaseUrl }: AppStatusProps) {
     };
   }, []);
 
-  const offlineMessage = offlineShell === "ready"
-    ? "排行榜与公开资料可离线查看；恢复短语和本机进度不会写入离线缓存。"
-    : "离线排行榜尚未就绪。";
-  const syncMessage = remoteSyncConfigured
-    ? "远程同步已启用；个人标记会在保险库接入后自动加密同步。"
-    : "未配置远程同步端点；个人进度仅本机保存。";
-
   return <p className="app-status" role="status" aria-live="polite">
-    {online ? "网络可用。" : "当前离线。"}{offlineMessage}{syncMessage}
+    {m.appStatus.format(online, offlineShell === "ready", remoteSyncConfigured)}
   </p>;
 }

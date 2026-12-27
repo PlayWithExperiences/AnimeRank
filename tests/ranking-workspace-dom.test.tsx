@@ -793,6 +793,343 @@ test("sync settings keeps controls unavailable until deferred vault hydration pr
   }
 });
 
+test("language toggle switches RankingWorkspace and AppStatus between zh and en with persistence", async () => {
+  const dom = new JSDOM("<!doctype html><html lang=\"zh-CN\"><head><title>AnimeRank</title><meta name=\"description\" content=\"\"></head><body><div id=\"root\"></div></body></html>", { url: "http://localhost/" });
+  const originalGlobals = installDom(dom);
+  const enWork: RankedWork = { ...work, genres: ["Adventure", "Fantasy"] };
+  const root = createRoot(document.getElementById("root")!);
+
+  try {
+    await act(async () => root.render(<><AppStatus syncBaseUrl="" /><RankingWorkspace works={[enWork]} /></>));
+    await act(async () => { await flush(); });
+
+    const toggle = document.querySelector<HTMLButtonElement>("[data-lang-toggle]");
+    assert.ok(toggle);
+    assert.equal(toggle.textContent, "EN");
+    assert.equal(document.documentElement.lang, "zh-CN");
+    assert.match(document.querySelector(".app-status")?.textContent ?? "", /未配置远程同步端点/);
+
+    await act(async () => toggle.click());
+
+    assert.equal(toggle.textContent, "中文");
+    assert.equal(document.documentElement.lang, "en");
+    assert.equal(document.title, "AnimeRank — Auditable Anime Ranking");
+    assert.equal(window.localStorage.getItem("animerank-lang"), "en");
+    assert.equal(window.location.search, "?lang=en");
+    assert.match(document.querySelector(".app-status")?.textContent ?? "", /No remote sync endpoint is configured/);
+    assert.match(document.querySelector(".ranking-masthead p")?.textContent ?? "", /Public anime metadata with auditable ranking/);
+    assert.equal(document.querySelector(".work-title strong")?.textContent, enWork.titleOriginal);
+    assert.equal(document.querySelector('.work-title span[lang="zh-Hans"]')?.textContent, enWork.titleZh);
+    assert.equal(document.querySelector("[data-theme-toggle]")?.textContent, "Dark mode");
+    assert.deepEqual(
+      [...document.querySelectorAll(".ranking-table-region thead th")].map((th) => th.textContent),
+      ["Rank", "Title", "Year", "Genres", "Score", "My marks"],
+    );
+    assert.deepEqual(
+      [...document.querySelectorAll(".ranking-table-region .progress-controls button")].map((b) => b.textContent),
+      ["Watched", "Reviewed", "Recommended", "Not interested"],
+    );
+    assert.deepEqual(
+      [...document.querySelectorAll(".page-jump-controls button")].map((b) => b.textContent),
+      ["Back to top", "Jump to end", "Last marked"],
+    );
+    assert.ok(document.querySelector(".pwe-subbrand"));
+
+    await act(async () => toggle.click());
+
+    assert.equal(toggle.textContent, "EN");
+    assert.equal(document.documentElement.lang, "zh-CN");
+    assert.equal(document.title, "AnimeRank");
+    assert.equal(window.localStorage.getItem("animerank-lang"), "zh");
+    assert.equal(window.location.search, "");
+    assert.match(document.querySelector(".app-status")?.textContent ?? "", /未配置远程同步端点/);
+    assert.equal(document.querySelector(".work-title strong")?.textContent, enWork.titleZh);
+  } finally {
+    await act(async () => root.unmount());
+    originalGlobals.restore();
+  }
+});
+
+test("workspace honors ?lang=en and ?lang=zh URL parameters and saved localStorage preference", async () => {
+  // 1. ?lang=en overrides saved zh
+  {
+    const dom = new JSDOM("<!doctype html><html lang=\"zh-CN\"><body><div id=\"root\"></div></body></html>", { url: "http://localhost/?lang=en" });
+    dom.window.localStorage.setItem("animerank-lang", "zh");
+    const originalGlobals = installDom(dom);
+    const root = createRoot(document.getElementById("root")!);
+    try {
+      await act(async () => root.render(<RankingWorkspace works={[work]} />));
+      await act(async () => { await flush(); });
+      assert.equal(document.documentElement.lang, "en");
+      assert.equal(document.querySelector("[data-lang-toggle]")?.textContent, "中文");
+      assert.equal(window.localStorage.getItem("animerank-lang"), "en");
+      assert.equal(document.querySelector(".work-title strong")?.textContent, work.titleOriginal);
+    } finally {
+      await act(async () => root.unmount());
+      originalGlobals.restore();
+    }
+  }
+
+  // 2. Saved localStorage "en" applies on clean URL without being overwritten
+  {
+    const dom = new JSDOM("<!doctype html><html lang=\"zh-CN\"><body><div id=\"root\"></div></body></html>", { url: "http://localhost/" });
+    dom.window.localStorage.setItem("animerank-lang", "en");
+    const originalGlobals = installDom(dom);
+    const root = createRoot(document.getElementById("root")!);
+    try {
+      await act(async () => root.render(<RankingWorkspace works={[work]} />));
+      await act(async () => { await flush(); });
+      assert.equal(document.documentElement.lang, "en");
+      assert.equal(document.querySelector("[data-lang-toggle]")?.textContent, "中文");
+      assert.equal(window.localStorage.getItem("animerank-lang"), "en");
+    } finally {
+      await act(async () => root.unmount());
+      originalGlobals.restore();
+    }
+  }
+
+  // 3. ?lang=zh overrides saved en
+  {
+    const dom = new JSDOM("<!doctype html><html lang=\"zh-CN\"><body><div id=\"root\"></div></body></html>", { url: "http://localhost/?lang=zh" });
+    dom.window.localStorage.setItem("animerank-lang", "en");
+    const originalGlobals = installDom(dom);
+    const root = createRoot(document.getElementById("root")!);
+    try {
+      await act(async () => root.render(<RankingWorkspace works={[work]} />));
+      await act(async () => { await flush(); });
+      assert.equal(document.documentElement.lang, "zh-CN");
+      assert.equal(document.querySelector("[data-lang-toggle]")?.textContent, "EN");
+      assert.equal(window.localStorage.getItem("animerank-lang"), "zh");
+    } finally {
+      await act(async () => root.unmount());
+      originalGlobals.restore();
+    }
+  }
+});
+
+test("English mode translates work dialog, filter notices, identical-title omission, backup feedback, and empty state", async () => {
+  const dom = new JSDOM("<!doctype html><html lang=\"zh-CN\"><body><div id=\"root\"></div></body></html>", { url: "http://localhost/?lang=en" });
+  const originalGlobals = installDom(dom);
+  installDialogStub(dom);
+  const repository = new ProgressRepository(new IDBFactory());
+  const sameTitleWork: RankedWork = {
+    ...work,
+    workId: "cowboy-bebop",
+    rank: 2,
+    titleZh: "Cowboy Bebop",
+    titleOriginal: "Cowboy Bebop",
+    studios: ["Sunrise"],
+    genres: ["Action", "Sci-Fi"],
+  };
+  const enWork: RankedWork = { ...work, genres: ["Adventure"] };
+  const root = createRoot(document.getElementById("root")!);
+
+  try {
+    await act(async () => root.render(<RankingWorkspace works={[enWork, sameTitleWork]} progressRepository={repository} initialLang="en" />));
+    await act(async () => { await flush(); });
+
+    // Identical title omits duplicate secondary Chinese subtitle cleanly
+    const rows = document.querySelectorAll(".ranking-table-region tbody tr");
+    assert.equal(rows[0]?.querySelector(".work-title span")?.textContent, enWork.titleZh);
+    assert.equal(rows[1]?.querySelector(".work-title span"), null);
+
+    // Open work dialog from English primary title
+    const trigger = rows[0]?.querySelector<HTMLButtonElement>(".work-title");
+    assert.ok(trigger);
+    await act(async () => trigger.click());
+
+    const dialog = document.querySelector("dialog");
+    assert.ok(dialog);
+    assert.equal(dialog.querySelector("h2")?.textContent, enWork.titleOriginal);
+    assert.ok(dialog.querySelector('button[aria-label="Close details"]'));
+    assert.equal(dialog.querySelector(".private-progress legend")?.textContent, "My local progress");
+
+    const recommend = [...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+      .find((input) => input.parentElement?.textContent === "Recommended");
+    assert.ok(recommend);
+    await act(async () => {
+      recommend.click();
+      await flush();
+    });
+    assert.equal(document.querySelector(".save-status")?.textContent, "Saved");
+
+    await act(async () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Close details"]')?.click());
+
+    // Studio & genre filter notices in English
+    const studioButton = [...document.querySelectorAll<HTMLButtonElement>(".studio-links button")].find((b) => b.textContent === "Madhouse");
+    assert.ok(studioButton);
+    await act(async () => studioButton.click());
+    assert.equal(document.querySelector(".filter-status")?.textContent, "Filtered by studio: Madhouse");
+
+    const genreButton = [...document.querySelectorAll<HTMLButtonElement>(".genre-tags button")].find((b) => b.textContent === "Adventure");
+    assert.ok(genreButton);
+    await act(async () => genreButton.click());
+    assert.equal(document.querySelector(".filter-status")?.textContent, "Filtered by genre: Adventure");
+
+    // Empty works state in English
+    await act(async () => root.render(<RankingWorkspace works={[]} initialLang="en" />));
+    assert.match(document.body.textContent ?? "", /Ranking data is being prepared\./);
+    assert.equal(document.querySelector("[data-lang-toggle]")?.textContent, "中文");
+    assert.ok(document.querySelector(".pwe-subbrand"));
+  } finally {
+    await act(async () => root.unmount());
+    originalGlobals.restore();
+  }
+});
+
+test("English mode translates private sync settings, recovery dialog, and invalid sync key errors", async () => {
+  const dom = new JSDOM("<!doctype html><html lang=\"zh-CN\"><body><div id=\"root\"></div></body></html>", { url: "http://localhost/?lang=en" });
+  const originalGlobals = installDom(dom);
+  installDialogStub(dom);
+  const vaultStore = new SyncVaultStore(dom.window.localStorage);
+  const vault = await createRecoveryVault();
+  const createVault = async () => vault;
+  const root = createRoot(document.getElementById("root")!);
+
+  try {
+    const ssrEn = renderToStaticMarkup(<SyncSettings vaultStore={vaultStore} lang="en" />);
+    assert.match(ssrEn, /Checking local vault\.\.\./);
+
+    await act(async () => root.render(<SyncSettings vaultStore={vaultStore} createVault={createVault} syncBaseUrl="https://sync.example" lang="en" />));
+    await act(async () => { await flush(); });
+
+    // Invalid key connection flow in English
+    const connectBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Connect existing vault");
+    assert.ok(connectBtn);
+    await act(async () => connectBtn.click());
+    const payloadInput = document.querySelector<HTMLTextAreaElement>("#sync-key-payload");
+    assert.ok(payloadInput);
+    setTextAreaValue(dom, payloadInput, "not-a-valid-key");
+    await act(async () => payloadInput.dispatchEvent(new dom.window.Event("input", { bubbles: true })));
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Connect vault")?.click());
+    assert.match(document.body.textContent ?? "", /Invalid sync key\. No local credentials were saved\./);
+
+    // Create vault & RecoveryDialog flow in English
+    const createBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Create private vault");
+    assert.ok(createBtn);
+    await act(async () => createBtn.click());
+    await act(async () => { await flush(); });
+
+    assert.equal(document.querySelector("#recovery-dialog-title")?.textContent, "Save recovery phrase");
+    assert.match(document.body.textContent ?? "", /Your recovery phrase is the only credential/);
+    const ack = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+      .find((input) => input.parentElement?.textContent === "I have saved my recovery phrase");
+    assert.ok(ack);
+    await act(async () => ack.click());
+    const cont = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "I have saved it safely, continue");
+    assert.ok(cont);
+    await act(async () => cont.click());
+    await act(async () => { await flush(50); });
+
+    assert.match(document.body.textContent ?? "", /Local vault is active\./);
+    assert.ok([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Copy sync key"));
+    assert.ok([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Show QR code"));
+    assert.ok([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Sync now"));
+    assert.ok([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Disconnect local vault"));
+  } finally {
+    await act(async () => root.unmount());
+    originalGlobals.restore();
+  }
+});
+
+test("English mode translates backup import validation errors and confirmation controls", async () => {
+  const dom = new JSDOM("<!doctype html><html lang=\"zh-CN\"><body><div id=\"root\"></div></body></html>", { url: "http://localhost/?lang=en" });
+  const originalGlobals = installDom(dom);
+  const repository = new ProgressRepository(new IDBFactory());
+  const root = createRoot(document.getElementById("root")!);
+
+  const triggerFileInput = async (content: string) => {
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
+    assert.ok(fileInput);
+    Object.defineProperty(fileInput, "files", {
+      configurable: true,
+      value: [{ text: async () => content }],
+    });
+    await act(async () => {
+      fileInput.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      await flush();
+    });
+  };
+
+  try {
+    await act(async () => root.render(<RankingWorkspace works={[work]} progressRepository={repository} initialLang="en" />));
+    await act(async () => { await flush(); });
+
+    await triggerFileInput("{not valid json");
+    assert.equal(document.querySelector(".save-status")?.textContent, "Backup file is not valid JSON.");
+
+    await triggerFileInput(JSON.stringify({
+      version: 1,
+      exportedAt: "2026-07-14T00:00:00.000Z",
+      records: [{ workId: "unknown-id", watched: true, reviewed: false, recommended: false, notInterested: false, updatedAt: "2026-07-14T00:00:00.000Z", revision: 1 }],
+    }));
+    assert.equal(document.querySelector(".save-status")?.textContent, "Unknown title: unknown-id");
+
+    await triggerFileInput(JSON.stringify({
+      version: 1,
+      exportedAt: "2026-07-14T00:00:00.000Z",
+      records: [{ workId: work.workId, watched: true, reviewed: false, recommended: false, notInterested: false, updatedAt: "2026-07-14T00:00:00.000Z", revision: 1 }],
+    }));
+    assert.equal(document.querySelector(".save-status")?.textContent, "Backup verified. Choose an import mode.");
+    const mergeBtn = [...document.querySelectorAll<HTMLButtonElement>(".backup-confirm button")].find((b) => b.textContent === "Merge");
+    const replaceBtn = [...document.querySelectorAll<HTMLButtonElement>(".backup-confirm button")].find((b) => b.textContent === "Replace existing data");
+    assert.ok(mergeBtn);
+    assert.ok(replaceBtn);
+    await act(async () => {
+      mergeBtn.click();
+      await flush();
+    });
+    assert.equal(document.querySelector(".save-status")?.textContent, "Saved");
+    assert.equal((await repository.loadAll())[0]?.watched, true);
+  } finally {
+    await act(async () => root.unmount());
+    originalGlobals.restore();
+  }
+});
+
+test("Option A split PWE topbar renders trigger, home link, and initializes PWEMatrix with language sync", async () => {
+  const dom = new JSDOM("<!doctype html><html lang=\"zh-CN\"><body><div id=\"root\"></div></body></html>", { url: "http://localhost/" });
+  const originalGlobals = installDom(dom);
+  let initCalls = 0;
+  const syncedLangs: string[] = [];
+  (dom.window as unknown as Window).PWEMatrix = {
+    init() {
+      initCalls += 1;
+      return { setLang(lang) { syncedLangs.push(lang); } };
+    },
+  };
+  const root = createRoot(document.getElementById("root")!);
+
+  try {
+    await act(async () => root.render(<RankingWorkspace works={[work]} />));
+    await act(async () => { await flush(); });
+
+    const split = document.querySelector(".pwe-subbrand.pwe-subbrand-split");
+    assert.ok(split);
+    const trigger = split.querySelector<HTMLAnchorElement>('[data-pwe-matrix-trigger="anime-rank"]');
+    assert.ok(trigger);
+    assert.equal(trigger.getAttribute("href"), "https://playwithexperiences.github.io/");
+    assert.equal(trigger.getAttribute("aria-label"), "PWE 制品");
+    assert.ok(trigger.querySelector(".pwe-subbrand-caret svg"));
+    const homeLink = split.querySelector<HTMLAnchorElement>(".pwe-subbrand-home");
+    assert.ok(homeLink);
+    assert.equal(homeLink.getAttribute("href"), "/");
+    assert.equal(initCalls >= 1, true);
+    assert.equal(syncedLangs.at(-1), "zh");
+
+    const toggle = document.querySelector<HTMLButtonElement>("[data-lang-toggle]");
+    assert.ok(toggle);
+    await act(async () => toggle.click());
+
+    assert.equal(trigger.getAttribute("aria-label"), "PWE Artifacts");
+    assert.equal(homeLink.getAttribute("href"), "/?lang=en");
+    assert.equal(syncedLangs.at(-1), "en");
+  } finally {
+    await act(async () => root.unmount());
+    originalGlobals.restore();
+  }
+});
+
 function installDialogStub(dom: JSDOM) {
   Object.defineProperty(dom.window.HTMLDialogElement.prototype, "showModal", {
     configurable: true,

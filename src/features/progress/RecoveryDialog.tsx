@@ -3,18 +3,25 @@
 import { useEffect, useRef, useState } from "react";
 
 import { createRecoveryVault, type RecoveryVault } from "../../sync/crypto.ts";
+import { DEFAULT_LANG, useLanguage, type Lang } from "../i18n/lang.ts";
+import { getMessages } from "../i18n/messages.ts";
 
 interface RecoveryDialogProps {
   onClose: () => void;
   onContinue: (vault: RecoveryVault) => Promise<void>;
   createVault?: () => Promise<RecoveryVault>;
+  lang?: Lang;
 }
 
-export function RecoveryDialog({ onClose, onContinue, createVault = createRecoveryVault }: RecoveryDialogProps) {
+type RecoveryStatusKey = "" | "generateError" | "copied" | "copyFailed" | "saveError";
+
+export function RecoveryDialog({ onClose, onContinue, createVault = createRecoveryVault, lang: providedLang }: RecoveryDialogProps) {
+  const { lang } = useLanguage(providedLang ?? DEFAULT_LANG, providedLang !== undefined);
+  const m = getMessages(lang);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [vault, setVault] = useState<RecoveryVault | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [copyStatus, setCopyStatus] = useState("");
+  const [copyStatusKey, setCopyStatusKey] = useState<RecoveryStatusKey>("");
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -26,7 +33,7 @@ export function RecoveryDialog({ onClose, onContinue, createVault = createRecove
     let active = true;
     void createVault().then(
       (nextVault) => { if (active) setVault(nextVault); },
-      () => { if (active) setCopyStatus("无法生成恢复短语，请关闭后重试"); },
+      () => { if (active) setCopyStatusKey("generateError"); },
     );
     return () => { active = false; };
   }, [createVault]);
@@ -37,14 +44,14 @@ export function RecoveryDialog({ onClose, onContinue, createVault = createRecove
     try {
       if (!navigator.clipboard) throw new Error("Clipboard is unavailable");
       await navigator.clipboard.writeText(vault.phrase);
-      setCopyStatus("已复制");
+      setCopyStatusKey("copied");
     } catch {
-      setCopyStatus("复制失败，请手动抄写");
+      setCopyStatusKey("copyFailed");
     }
   };
   const downloadPhrase = () => {
     if (!vault) return;
-    const blob = new Blob([`AnimeRank 恢复短语\n\n${vault.phrase}\n`], { type: "text/plain" });
+    const blob = new Blob([`${m.recovery.downloadHeader}\n\n${vault.phrase}\n`], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -59,19 +66,21 @@ export function RecoveryDialog({ onClose, onContinue, createVault = createRecove
       await onContinue(vault);
       close();
     } catch {
-      setCopyStatus("无法保存本地凭证，请检查浏览器存储后重试");
+      setCopyStatusKey("saveError");
     } finally {
       setIsSaving(false);
     }
   };
 
+  const copyStatus = copyStatusKey ? m.recovery[copyStatusKey] : "";
+
   return <dialog ref={dialogRef} aria-labelledby="recovery-dialog-title" onCancel={(event) => { event.preventDefault(); close(); }} onClose={onClose}>
-    <div className="dialog-heading"><h2 id="recovery-dialog-title">保存恢复短语</h2><button type="button" aria-label="关闭恢复短语" onClick={close}>×</button></div>
-    <p className="recovery-warning">恢复短语是唯一凭证</p>
-    <p className="recovery-copy">请在离线且安全的地方保存。短语不会出现在链接、日志或网络请求中。</p>
-    {vault ? <><output className="recovery-phrase" data-recovery-phrase>{vault.phrase}</output><div className="recovery-actions"><button type="button" onClick={() => void copyPhrase()}>复制短语</button><button type="button" onClick={downloadPhrase}>下载恢复文本</button></div></> : <p className="recovery-copy">正在生成恢复短语…</p>}
+    <div className="dialog-heading"><h2 id="recovery-dialog-title">{m.recovery.heading}</h2><button type="button" aria-label={m.recovery.closeAria} onClick={close}>×</button></div>
+    <p className="recovery-warning">{m.recovery.warning}</p>
+    <p className="recovery-copy">{m.recovery.description}</p>
+    {vault ? <><output className="recovery-phrase" data-recovery-phrase>{vault.phrase}</output><div className="recovery-actions"><button type="button" onClick={() => void copyPhrase()}>{m.recovery.copyButton}</button><button type="button" onClick={downloadPhrase}>{m.recovery.downloadButton}</button></div></> : <p className="recovery-copy">{m.recovery.generating}</p>}
     <p className="copy-status" role="status" aria-live="polite">{copyStatus}</p>
-    <label className="recovery-acknowledgement"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />我已保存恢复短语</label>
-    <button type="button" disabled={!vault || !acknowledged || isSaving} onClick={() => void continueWithVault()}>我已安全保存，继续</button>
+    <label className="recovery-acknowledgement"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />{m.recovery.acknowledgeLabel}</label>
+    <button type="button" disabled={!vault || !acknowledged || isSaving} onClick={() => void continueWithVault()}>{m.recovery.continueButton}</button>
   </dialog>;
 }

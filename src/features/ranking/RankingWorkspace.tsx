@@ -9,6 +9,8 @@ import { ProgressRepository } from "../../storage/progress-db.ts";
 import { HttpSyncTransport, SyncClient } from "../../sync/client.ts";
 import type { RecoveryVault } from "../../sync/crypto.ts";
 import type { SyncStatus } from "../../sync/types.ts";
+import { DEFAULT_LANG, useLanguage, type Lang } from "../i18n/lang.ts";
+import { getMessages, type Messages } from "../i18n/messages.ts";
 import { SyncSettings } from "../progress/SyncSettings.tsx";
 import { deriveProgressInsights } from "./insights.ts";
 import { createRankingWorkspaceState, reduceRankingWorkspaceState, visibleRankingWorks } from "./workspace.ts";
@@ -16,6 +18,31 @@ import type { PrivateStatusFilter, RankingSortField, SortDirection } from "./que
 
 type ProgressStore = Pick<ProgressRepository, "loadAll" | "save" | "replaceAll">;
 type Theme = "light" | "dark";
+
+interface PWEMatrixController {
+  setLang?: (lang: Lang | "auto") => void;
+}
+
+declare global {
+  interface Window {
+    PWEMatrix?: {
+      init: (root?: ParentNode) => PWEMatrixController | undefined;
+    };
+  }
+}
+type InsightStatusKey = Exclude<PrivateStatusFilter, "all" | "watchedUnreviewed">;
+type FilterNoticeState =
+  | { kind: "status"; status: InsightStatusKey }
+  | { kind: "genre"; value: string }
+  | { kind: "studio"; value: string }
+  | { kind: "resetLastOp" }
+  | null;
+type SaveStatusState =
+  | { kind: "saved" }
+  | { kind: "saveFailed" }
+  | { kind: "backupVerified" }
+  | { kind: "backupError"; error: unknown }
+  | null;
 
 const THEME_STORAGE_KEY = "ai-anim-rank-theme";
 
@@ -25,35 +52,52 @@ interface RankingWorkspaceProps {
   sourceSnapshotVersion?: string;
   progressRepository?: ProgressStore;
   syncBaseUrl?: string;
+  initialLang?: Lang;
 }
 
-const statusOptions: ReadonlyArray<{ value: PrivateStatusFilter; label: string }> = [
-  { value: "all", label: "全部状态" }, { value: "watched", label: "已看" }, { value: "unwatched", label: "未看" },
-  { value: "reviewed", label: "已评价" }, { value: "recommended", label: "想推荐" }, { value: "notInterested", label: "不感兴趣" }, { value: "watchedUnreviewed", label: "已看未评价" },
-];
-const sortOptions: ReadonlyArray<{ value: RankingSortField; label: string }> = [
-  { value: "rank", label: "排名" }, { value: "compositeScore", label: "综合分" }, { value: "year", label: "年份" },
-];
+export function RankingWorkspace({ works, methodologyVersion, sourceSnapshotVersion, progressRepository, syncBaseUrl, initialLang = DEFAULT_LANG }: RankingWorkspaceProps) {
+  const { lang, toggleLang } = useLanguage(initialLang);
+  const isEmpty = works.length === 0;
 
-export function RankingWorkspace({ works, methodologyVersion, sourceSnapshotVersion, progressRepository, syncBaseUrl }: RankingWorkspaceProps) {
-  if (works.length === 0) return <EmptyRankingWorkspace />;
+  useEffect(() => {
+    const controller = window.PWEMatrix?.init();
+    controller?.setLang?.(lang);
+  }, [lang, isEmpty]);
 
-  return <PopulatedRankingWorkspace works={works} methodologyVersion={methodologyVersion} sourceSnapshotVersion={sourceSnapshotVersion} progressRepository={progressRepository} syncBaseUrl={syncBaseUrl} />;
+  if (isEmpty) return <EmptyRankingWorkspace lang={lang} onToggleLang={toggleLang} />;
+
+  return <PopulatedRankingWorkspace works={works} methodologyVersion={methodologyVersion} sourceSnapshotVersion={sourceSnapshotVersion} progressRepository={progressRepository} syncBaseUrl={syncBaseUrl} lang={lang} onToggleLang={toggleLang} />;
 }
 
-function EmptyRankingWorkspace() {
+function SubBrandLockup({ lang }: { lang: Lang }) {
+  const m = getMessages(lang);
+  return <div className="pwe-subbrand pwe-subbrand-split">
+    <a className="pwe-subbrand-hub-trigger" href="https://playwithexperiences.github.io/" data-pwe-matrix-trigger="anime-rank" aria-label={m.masthead.hubAria}>
+      <img className="pwe-subbrand-mark is-light" src="/brand/compact-on-light.svg" alt="" aria-hidden="true" />
+      <img className="pwe-subbrand-mark is-dark" src="/brand/compact-on-dark.svg" alt="" aria-hidden="true" />
+      <span className="pwe-subbrand-parent">PWE</span>
+      <span className="pwe-subbrand-caret" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg></span>
+    </a>
+    <span className="pwe-subbrand-sep" aria-hidden="true" />
+    <a className="pwe-subbrand-home" href={lang === "en" ? "/?lang=en" : "/"}><span className="pwe-subbrand-name">AnimeRank</span></a>
+  </div>;
+}
+
+function EmptyRankingWorkspace({ lang, onToggleLang }: { lang: Lang; onToggleLang: () => void }) {
+  const m = getMessages(lang);
   return <section className="ranking-workspace" aria-label="AnimeRank">
-    <header className="ranking-masthead"><div className="masthead-utility"><span className="pwe-subbrand"><img className="pwe-subbrand-mark is-light" src="/brand/compact-on-light.svg" alt="" aria-hidden="true" /><img className="pwe-subbrand-mark is-dark" src="/brand/compact-on-dark.svg" alt="" aria-hidden="true" /><span className="pwe-subbrand-parent">PWE</span><span className="pwe-subbrand-sep" aria-hidden="true" /><span className="pwe-subbrand-name">AnimeRank</span></span></div><h1>AnimeRank</h1><p>公开作品资料与可复核排序，个人进度仅保留在本地。</p></header>
-    <p className="ranking-empty" role="status">榜单数据准备中</p>
+    <header className="ranking-masthead"><div className="masthead-utility"><SubBrandLockup lang={lang} /><div className="masthead-actions"><LanguageToggle lang={lang} onToggle={onToggleLang} /></div></div><h1>AnimeRank</h1><p>{m.masthead.subtitle}</p></header>
+    <p className="ranking-empty" role="status">{m.masthead.emptyState}</p>
   </section>;
 }
 
-function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-three-source", sourceSnapshotVersion = "2026-07-12", progressRepository, syncBaseUrl = "" }: RankingWorkspaceProps) {
+function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-three-source", sourceSnapshotVersion = "2026-07-12", progressRepository, syncBaseUrl = "", lang, onToggleLang }: Omit<RankingWorkspaceProps, "initialLang"> & { lang: Lang; onToggleLang: () => void }) {
+  const m = getMessages(lang);
   const [state, dispatch] = useReducer(reduceRankingWorkspaceState, undefined, createRankingWorkspaceState);
   const [records, setRecords] = useState<ProgressRecord[]>([]);
   const [theme, setTheme] = useState<Theme>("light");
-  const [saveStatus, setSaveStatus] = useState("");
-  const [filterNotice, setFilterNotice] = useState("");
+  const [saveStatusState, setSaveStatusState] = useState<SaveStatusState>(null);
+  const [filterNoticeState, setFilterNoticeState] = useState<FilterNoticeState>(null);
   const [pendingBackup, setPendingBackup] = useState<ProgressBackup | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(syncBaseUrl.trim() ? "idle" : "disabled");
   const detailTriggerRef = useRef<HTMLElement | null>(null);
@@ -129,8 +173,11 @@ function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-t
   }, undefined)?.workId, [records]);
   const selectedWork = works.find((work) => work.workId === state.selectedWorkId) ?? null;
   const selectedRecord = selectedWork ? records.find((record) => record.workId === selectedWork.workId) : undefined;
-  const genres = useMemo(() => [...new Set(works.flatMap((work) => work.genres))].sort((a, b) => a.localeCompare(b, "zh-CN")), [works]);
+  const genres = useMemo(() => [...new Set(works.flatMap((work) => work.genres))].sort((a, b) => a.localeCompare(b, lang === "en" ? "en" : "zh-CN")), [works, lang]);
   const studios = useMemo(() => [...new Set(works.flatMap((work) => work.studios))].sort((a, b) => a.localeCompare(b, "en")), [works]);
+
+  const saveStatus = formatSaveStatus(saveStatusState, m);
+  const filterNotice = formatFilterNotice(filterNoticeState, m);
 
   const savePatch = (workId: string, patch: ProgressPatch) => {
     const existing = recordsRef.current.find((record) => record.workId === workId) ?? emptyProgress(workId);
@@ -144,10 +191,10 @@ function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-t
     pendingSavesRef.current = save.catch(() => {});
     return save.then(
       () => {
-      setSaveStatus("已保存");
-      void runSync(updatedRecords);
+        setSaveStatusState({ kind: "saved" });
+        void runSync(updatedRecords);
       },
-      () => { setSaveStatus("保存失败"); },
+      () => { setSaveStatusState({ kind: "saveFailed" }); },
     );
   };
   const importBackup = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -155,10 +202,10 @@ function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-t
     if (!file) return;
     try {
       setPendingBackup(parseProgressBackup(await file.text(), new Set(works.map((work) => work.workId))));
-      setSaveStatus("备份已验证，请选择导入方式");
+      setSaveStatusState({ kind: "backupVerified" });
     } catch (error) {
       setPendingBackup(null);
-      setSaveStatus(error instanceof Error ? error.message : "备份导入失败");
+      setSaveStatusState({ kind: "backupError", error });
     } finally {
       event.target.value = "";
     }
@@ -171,10 +218,10 @@ function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-t
       recordsRef.current = next;
       setRecords(next);
       setPendingBackup(null);
-      setSaveStatus("已保存");
+      setSaveStatusState({ kind: "saved" });
       void runSync(next);
     } catch {
-      setSaveStatus("保存失败");
+      setSaveStatusState({ kind: "saveFailed" });
     }
   };
   const downloadBackup = () => {
@@ -188,22 +235,22 @@ function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-t
   };
   const openDetail = (workId: string, trigger: HTMLElement) => { detailTriggerRef.current = trigger; dispatch({ type: "openDetail", workId }); };
   const closeDetail = () => { dispatch({ type: "closeDetail" }); detailTriggerRef.current?.focus(); };
-  const applyInsightStatus = (status: PrivateStatusFilter, label: string) => {
+  const applyInsightStatus = (status: InsightStatusKey) => {
     dispatch({ type: "reset" });
     dispatch({ type: "status", value: status });
-    setFilterNotice(`已筛选：${label}`);
+    setFilterNoticeState({ kind: "status", status });
     scrollTo(rankingControlsRef.current, "start");
   };
   const applyInsightGenre = (genre: string) => {
     dispatch({ type: "reset" });
     dispatch({ type: "genre", value: genre });
-    setFilterNotice(`已筛选：${genre}`);
+    setFilterNoticeState({ kind: "genre", value: genre });
     scrollTo(rankingControlsRef.current, "start");
   };
   const applyStudioFilter = (studio: string) => {
     dispatch({ type: "reset" });
     dispatch({ type: "studio", value: studio });
-    setFilterNotice(`已筛选制作：${studio}`);
+    setFilterNoticeState({ kind: "studio", value: studio });
     scrollTo(rankingControlsRef.current, "start");
   };
   const scrollTo = (element: HTMLElement | null, block: ScrollLogicalPosition) => {
@@ -228,7 +275,7 @@ function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-t
   const jumpToLastOperation = () => {
     if (!lastOperationWorkId) return;
     if (!visibleWorks.some((work) => work.workId === lastOperationWorkId)) {
-      setFilterNotice("已重置筛选，定位最后操作");
+      setFilterNoticeState({ kind: "resetLastOp" });
       pendingLastOperationWorkIdRef.current = lastOperationWorkId;
       dispatch({ type: "reset" });
       return;
@@ -237,55 +284,129 @@ function PopulatedRankingWorkspace({ works, methodologyVersion = "v1-auditable-t
   };
 
   return <section ref={workspaceRef} className="ranking-workspace" data-page-jump-target="page-start" aria-label="AnimeRank">
-    <header className="ranking-masthead"><div className="masthead-utility"><span className="pwe-subbrand"><img className="pwe-subbrand-mark is-light" src="/brand/compact-on-light.svg" alt="" aria-hidden="true" /><img className="pwe-subbrand-mark is-dark" src="/brand/compact-on-dark.svg" alt="" aria-hidden="true" /><span className="pwe-subbrand-parent">PWE</span><span className="pwe-subbrand-sep" aria-hidden="true" /><span className="pwe-subbrand-name">AnimeRank</span></span><ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === "light" ? "dark" : "light")} /></div><h1>AnimeRank</h1><p>公开作品资料与可复核排序，个人进度仅保留在本地。</p></header>
-    <PrivateSummary works={works} records={records} onStatusSelect={applyInsightStatus} onGenreSelect={applyInsightGenre} onStudioSelect={applyStudioFilter} />
-    <section className="data-tools" aria-label="备份与同步"><div className="section-heading"><div><h2>备份与同步</h2><p>个人标记默认仅保存在此浏览器。</p></div><span>数据由你掌握</span></div><div className="data-tools-grid"><section className="data-tool data-tool-backup" aria-label="本地备份"><div className="data-tool-copy"><h3>本地备份</h3><p>导出或恢复 JSON 个人标记。</p></div><div className="backup-actions"><button type="button" onClick={downloadBackup}>导出备份</button><label>导入备份<input type="file" accept="application/json,.json" onChange={importBackup} /></label></div>{pendingBackup && <div className="backup-confirm" role="group" aria-label="确认导入方式"><p>备份已验证，选择导入方式：</p><button type="button" onClick={() => void confirmImport("merge")}>合并导入</button><button type="button" onClick={() => void confirmImport("replace")}>替换现有数据</button></div>}</section><section className="data-tool data-tool-sync" aria-label="私密同步"><div className="data-tool-copy"><h3>私密同步 <small>可选 · 端到端加密</small></h3></div><SyncSettings heading={false} syncBaseUrl={syncBaseUrl} syncStatus={syncStatus} onSyncNow={() => void runSync(recordsRef.current)} onVaultChange={handleVaultChange} /></section></div></section>
+    <header className="ranking-masthead"><div className="masthead-utility"><SubBrandLockup lang={lang} /><div className="masthead-actions"><LanguageToggle lang={lang} onToggle={onToggleLang} /><ThemeToggle theme={theme} lang={lang} onToggle={() => setTheme((current) => current === "light" ? "dark" : "light")} /></div></div><h1>AnimeRank</h1><p>{m.masthead.subtitle}</p></header>
+    <PrivateSummary works={works} records={records} lang={lang} onStatusSelect={applyInsightStatus} onGenreSelect={applyInsightGenre} onStudioSelect={applyStudioFilter} />
+    <section className="data-tools" aria-label={m.dataTools.sectionAria}><div className="section-heading"><div><h2>{m.dataTools.heading}</h2><p>{m.dataTools.subtitle}</p></div><span>{m.dataTools.ownershipTag}</span></div><div className="data-tools-grid"><section className="data-tool data-tool-backup" aria-label={m.dataTools.backupAria}><div className="data-tool-copy"><h3>{m.dataTools.backupHeading}</h3><p>{m.dataTools.backupDescription}</p></div><div className="backup-actions"><button type="button" onClick={downloadBackup}>{m.dataTools.exportBackup}</button><label>{m.dataTools.importBackup}<input type="file" accept="application/json,.json" onChange={importBackup} /></label></div>{pendingBackup && <div className="backup-confirm" role="group" aria-label={m.dataTools.confirmImportAria}><p>{m.dataTools.confirmImportPrompt}</p><button type="button" onClick={() => void confirmImport("merge")}>{m.dataTools.mergeImport}</button><button type="button" onClick={() => void confirmImport("replace")}>{m.dataTools.replaceImport}</button></div>}</section><section className="data-tool data-tool-sync" aria-label={m.dataTools.syncAria}><div className="data-tool-copy"><h3>{m.dataTools.syncHeading} <small>{m.dataTools.syncOptionalTag}</small></h3></div><SyncSettings heading={false} lang={lang} syncBaseUrl={syncBaseUrl} syncStatus={syncStatus} onSyncNow={() => void runSync(recordsRef.current)} onVaultChange={handleVaultChange} /></section></div></section>
     <p className="save-status" role="status" aria-live="polite">{saveStatus}</p>
-    <section className="ranking-methodology" aria-label="排名依据"><div className="section-heading"><h2>排名依据</h2><span>三个来源等权 · 可复核快照</span></div><div><p>本榜单汇总 <a href="https://anilist.co/" target="_blank" rel="noreferrer">AniList</a>、<a href="https://myanimelist.net/" target="_blank" rel="noreferrer">MyAnimeList（MAL）</a> 与 <a href="https://bgm.tv/" target="_blank" rel="noreferrer">Bangumi</a> 的公开评分。</p><p>三个来源统一换算为 0–100 后等权取平均；样本量仅用于最低门槛筛选。</p><p>条目通过可审阅的跨站映射合并；续作、剧场版与独立作品分别计入。</p><p>数据快照日期：{sourceSnapshotVersion} · 数据版本：{methodologyVersion}。它适合作为发现作品的入口，不替代个人判断。</p></div></section>
+    <section className="ranking-methodology" aria-label={m.methodology.sectionAria}><div className="section-heading"><h2>{m.methodology.heading}</h2><span>{m.methodology.badge}</span></div><div><p>{m.methodology.introPrefix}<a href="https://anilist.co/" target="_blank" rel="noreferrer">AniList</a>{m.methodology.introMid}<a href="https://myanimelist.net/" target="_blank" rel="noreferrer">{m.methodology.malName}</a>{m.methodology.introAnd}<a href="https://bgm.tv/" target="_blank" rel="noreferrer">Bangumi</a>{m.methodology.introSuffix}</p><p>{m.methodology.normalization}</p><p>{m.methodology.mapping}</p><p>{m.methodology.snapshotDatePrefix}{sourceSnapshotVersion}{m.methodology.methodologyVersionPrefix}{methodologyVersion}{m.methodology.snapshotDisclaimer}</p></div></section>
     <p className="filter-status" role="status" aria-live="polite">{filterNotice}</p>
     <form ref={rankingControlsRef} className="ranking-controls" role="search" onSubmit={(event) => event.preventDefault()}>
-      <label className="filter-field filter-search" htmlFor="work-search"><span>搜索作品</span><input id="work-search" type="search" value={state.search} onChange={(event) => { setFilterNotice(""); dispatch({ type: "search", value: event.target.value }); }} placeholder="中文或原文标题" /></label>
-      <label className="filter-field" htmlFor="genre-filter"><span>类型</span><select id="genre-filter" value={state.genre} onChange={(event) => { setFilterNotice(""); dispatch({ type: "genre", value: event.target.value }); }}><option value="">全部类型</option>{genres.map((genre) => <option key={genre} value={genre}>{genre}</option>)}</select></label>
-      <label className="filter-field" htmlFor="studio-filter"><span>制作公司</span><select id="studio-filter" value={state.studio} onChange={(event) => { setFilterNotice(""); dispatch({ type: "studio", value: event.target.value }); }}><option value="">全部制作</option>{studios.map((studio) => <option key={studio} value={studio}>{studio}</option>)}</select></label>
-      <label className="filter-field" htmlFor="status-filter"><span>本地状态</span><select id="status-filter" value={state.status} onChange={(event) => { setFilterNotice(""); dispatch({ type: "status", value: event.target.value as PrivateStatusFilter }); }}>{statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-      <label className="filter-field" htmlFor="sort-field"><span>排序</span><select id="sort-field" value={state.sortField} onChange={(event) => { setFilterNotice(""); dispatch({ type: "sortField", value: event.target.value as RankingSortField }); }}>{sortOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-      <label className="filter-field" htmlFor="sort-direction"><span>方向</span><select id="sort-direction" value={state.sortDirection} onChange={(event) => { setFilterNotice(""); dispatch({ type: "sortDirection", value: event.target.value as SortDirection }); }}><option value="asc">升序</option><option value="desc">降序</option></select></label><button type="button" className="text-button" onClick={() => { setFilterNotice(""); dispatch({ type: "reset" }); }}>重置筛选</button>
+      <label className="filter-field filter-search" htmlFor="work-search"><span>{m.filters.searchLabel}</span><input id="work-search" type="search" value={state.search} onChange={(event) => { setFilterNoticeState(null); dispatch({ type: "search", value: event.target.value }); }} placeholder={m.filters.searchPlaceholder} /></label>
+      <label className="filter-field" htmlFor="genre-filter"><span>{m.filters.genreLabel}</span><select id="genre-filter" value={state.genre} onChange={(event) => { setFilterNoticeState(null); dispatch({ type: "genre", value: event.target.value }); }}><option value="">{m.filters.allGenres}</option>{genres.map((genre) => <option key={genre} value={genre}>{genre}</option>)}</select></label>
+      <label className="filter-field" htmlFor="studio-filter"><span>{m.filters.studioLabel}</span><select id="studio-filter" value={state.studio} onChange={(event) => { setFilterNoticeState(null); dispatch({ type: "studio", value: event.target.value }); }}><option value="">{m.filters.allStudios}</option>{studios.map((studio) => <option key={studio} value={studio}>{studio}</option>)}</select></label>
+      <label className="filter-field" htmlFor="status-filter"><span>{m.filters.statusLabel}</span><select id="status-filter" value={state.status} onChange={(event) => { setFilterNoticeState(null); dispatch({ type: "status", value: event.target.value as PrivateStatusFilter }); }}>{m.filters.statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+      <label className="filter-field" htmlFor="sort-field"><span>{m.filters.sortFieldLabel}</span><select id="sort-field" value={state.sortField} onChange={(event) => { setFilterNoticeState(null); dispatch({ type: "sortField", value: event.target.value as RankingSortField }); }}>{m.filters.sortOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+      <label className="filter-field" htmlFor="sort-direction"><span>{m.filters.sortDirectionLabel}</span><select id="sort-direction" value={state.sortDirection} onChange={(event) => { setFilterNoticeState(null); dispatch({ type: "sortDirection", value: event.target.value as SortDirection }); }}><option value="asc">{m.filters.asc}</option><option value="desc">{m.filters.desc}</option></select></label><button type="button" className="text-button" onClick={() => { setFilterNoticeState(null); dispatch({ type: "reset" }); }}>{m.filters.reset}</button>
     </form>
-    <><p className="ranking-result" aria-live="polite">显示 {visibleWorks.length} 部作品</p><div className="ranking-table-region" aria-label="榜单结果"><table><colgroup><col className="rank-column" /><col className="work-column" /><col className="year-column" /><col className="genre-column" /><col className="score-column" /><col className="marks-column" /></colgroup><thead><tr><th>排名</th><th>作品</th><th>年份</th><th>类型</th><th>综合分</th><th>我的标记</th></tr></thead><tbody>{visibleWorks.map((work) => <DesktopRow key={work.workId} work={work} record={records.find((record) => record.workId === work.workId)} jumpTargetRef={work.workId === lastOperationWorkId ? setLastOperationDesktopRef : undefined} onPatch={savePatch} onOpen={(trigger) => openDetail(work.workId, trigger)} onGenreSelect={applyInsightGenre} onStudioSelect={applyStudioFilter} />)}</tbody></table></div><div className="ranking-mobile-list" aria-label="榜单结果（紧凑视图）">{visibleWorks.map((work) => <MobileRow key={work.workId} work={work} record={records.find((record) => record.workId === work.workId)} jumpTargetRef={work.workId === lastOperationWorkId ? setLastOperationMobileRef : undefined} onPatch={savePatch} onOpen={(trigger) => openDetail(work.workId, trigger)} onGenreSelect={applyInsightGenre} onStudioSelect={applyStudioFilter} />)}</div>{visibleWorks.length === 0 && <p className="ranking-empty">没有符合条件的作品。</p>}<div ref={resultsEndRef} data-page-jump-target="results-end" /></>
-    <nav className="page-jump-controls" aria-label="页面导航"><button type="button" onClick={() => scrollTo(workspaceRef.current, "start")}>回到页首</button><button type="button" onClick={() => scrollTo(resultsEndRef.current, "end")}>跳到页尾</button><button type="button" disabled={!lastOperationWorkId} title={lastOperationWorkId ? "跳到最后一次个人操作的作品" : "还没有个人操作记录"} onClick={jumpToLastOperation}>最后操作</button></nav>
-    {selectedWork && <WorkDialog work={selectedWork} record={selectedRecord} onPatch={savePatch} onClose={closeDetail} onGenreSelect={applyInsightGenre} onStudioSelect={applyStudioFilter} />}
+    <><p className="ranking-result" aria-live="polite">{m.results.showingCount(visibleWorks.length)}</p><div className="ranking-table-region" aria-label={m.results.tableAria}><table><colgroup><col className="rank-column" /><col className="work-column" /><col className="year-column" /><col className="genre-column" /><col className="score-column" /><col className="marks-column" /></colgroup><thead><tr><th>{m.results.colRank}</th><th>{m.results.colTitle}</th><th>{m.results.colYear}</th><th>{m.results.colGenres}</th><th>{m.results.colScore}</th><th>{m.results.colMarks}</th></tr></thead><tbody>{visibleWorks.map((work) => <DesktopRow key={work.workId} work={work} record={records.find((record) => record.workId === work.workId)} lang={lang} jumpTargetRef={work.workId === lastOperationWorkId ? setLastOperationDesktopRef : undefined} onPatch={savePatch} onOpen={(trigger) => openDetail(work.workId, trigger)} onGenreSelect={applyInsightGenre} onStudioSelect={applyStudioFilter} />)}</tbody></table></div><div className="ranking-mobile-list" aria-label={m.results.mobileAria}>{visibleWorks.map((work) => <MobileRow key={work.workId} work={work} record={records.find((record) => record.workId === work.workId)} lang={lang} jumpTargetRef={work.workId === lastOperationWorkId ? setLastOperationMobileRef : undefined} onPatch={savePatch} onOpen={(trigger) => openDetail(work.workId, trigger)} onGenreSelect={applyInsightGenre} onStudioSelect={applyStudioFilter} />)}</div>{visibleWorks.length === 0 && <p className="ranking-empty">{m.results.emptyFiltered}</p>}<div ref={resultsEndRef} data-page-jump-target="results-end" /></>
+    <nav className="page-jump-controls" aria-label={m.pageJump.navAria}><button type="button" onClick={() => scrollTo(workspaceRef.current, "start")}>{m.pageJump.top}</button><button type="button" onClick={() => scrollTo(resultsEndRef.current, "end")}>{m.pageJump.bottom}</button><button type="button" disabled={!lastOperationWorkId} title={lastOperationWorkId ? m.pageJump.lastOpTitle : m.pageJump.lastOpDisabledTitle} onClick={jumpToLastOperation}>{m.pageJump.lastOp}</button></nav>
+    {selectedWork && <WorkDialog work={selectedWork} record={selectedRecord} lang={lang} onPatch={savePatch} onClose={closeDetail} onGenreSelect={applyInsightGenre} onStudioSelect={applyStudioFilter} />}
   </section>;
 }
 
-function PrivateSummary({ works, records, onStatusSelect, onGenreSelect, onStudioSelect }: { works: readonly RankedWork[]; records: readonly ProgressRecord[]; onStatusSelect: (status: PrivateStatusFilter, label: string) => void; onGenreSelect: (genre: string) => void; onStudioSelect: (studio: string) => void }) {
+function formatSaveStatus(state: SaveStatusState, m: Messages): string {
+  if (!state) return "";
+  switch (state.kind) {
+    case "saved": return m.saveStatus.saved;
+    case "saveFailed": return m.saveStatus.saveFailed;
+    case "backupVerified": return m.saveStatus.backupVerified;
+    case "backupError": return m.saveStatus.formatBackupError(state.error);
+  }
+}
+
+function formatFilterNotice(state: FilterNoticeState, m: Messages): string {
+  if (!state) return "";
+  switch (state.kind) {
+    case "status": return m.filters.noticeStatus(m.summary.filterLabel[state.status]);
+    case "genre": return m.filters.noticeGenre(state.value);
+    case "studio": return m.filters.noticeStudio(state.value);
+    case "resetLastOp": return m.filters.noticeResetLastOp;
+  }
+}
+
+function getDisplayTitles(work: RankedWork, lang: Lang): { primaryTitle: string; secondaryTitle: string | null } {
+  if (lang === "en") {
+    return {
+      primaryTitle: work.titleOriginal,
+      secondaryTitle: work.titleZh !== work.titleOriginal ? work.titleZh : null,
+    };
+  }
+  return {
+    primaryTitle: work.titleZh,
+    secondaryTitle: work.titleOriginal,
+  };
+}
+
+function PrivateSummary({ works, records, lang, onStatusSelect, onGenreSelect, onStudioSelect }: { works: readonly RankedWork[]; records: readonly ProgressRecord[]; lang: Lang; onStatusSelect: (status: InsightStatusKey) => void; onGenreSelect: (genre: string) => void; onStudioSelect: (studio: string) => void }) {
+  const m = getMessages(lang);
   const watched = records.filter((record) => record.watched).length;
   const reviewed = records.filter((record) => record.reviewed).length;
   const recommended = records.filter((record) => record.recommended).length;
   const notInterested = records.filter((record) => record.notInterested).length;
   const insights = deriveProgressInsights(works, records);
-  return <section className="private-summary" aria-label="我的进度"><div className="summary-heading"><h2>我的进度</h2><p>你的所有偏好仅保存在本地。</p></div><div className="summary-stats"><div className="summary-stat"><span>总收录</span><strong>{works.length}<small> 部</small></strong></div><button type="button" className="summary-stat" onClick={() => onStatusSelect("watched", "已看作品")}><span>已看</span><strong>{watched}<small> 部</small></strong></button><button type="button" className="summary-stat" onClick={() => onStatusSelect("reviewed", "已评价作品")}><span>已评价</span><strong>{reviewed}<small> 部</small></strong></button><button type="button" className="summary-stat" onClick={() => onStatusSelect("recommended", "推荐作品")}><span>推荐</span><strong>{recommended}<small> 部</small></strong></button><button type="button" className="summary-stat" onClick={() => onStatusSelect("notInterested", "不感兴趣作品")}><span>不感兴趣</span><strong>{notInterested}<small> 部</small></strong></button></div><section className="progress-insights" aria-label="进度洞察"><section className="completion-insight" data-progress-insight="completion"><button type="button" className="completion-ring" aria-label={`查看 ${works.length - watched} 部未看作品`} onClick={() => onStatusSelect("unwatched", "未看作品")} style={{ background: `conic-gradient(var(--accent) ${insights.completion * 3.6}deg, var(--surface-hover) 0deg)` }}><span>{insights.completion}%</span><small>完成</small></button><div><h3>完成度</h3><p>已看 {insights.watchedCount} / {works.length} 部</p><button type="button" className="insight-link" onClick={() => onStatusSelect("unwatched", "未看作品")}>查看未看作品</button></div></section><section className="preference-insight" data-progress-insight="genres"><div className="insight-heading"><h3>观看偏好</h3><span>{insights.watchedCount === 0 ? "开始标记后解锁" : "按已看作品统计"}</span></div>{insights.topGenres.length > 0 ? <div className="genre-insights">{insights.topGenres.map((genre) => <button key={genre.label} type="button" className="genre-insight" onClick={() => onGenreSelect(genre.label)}><span>{genre.label}</span><i><b style={{ width: `${genre.percentage}%` }} /></i><em>{genre.count} 部</em></button>)}</div> : <p className="insight-empty">还没有已看作品，先从榜单里标记一部吧。</p>}<div className="insight-footer"><span>常看制作</span>{insights.topStudio ? <button type="button" className="insight-studio-link" data-progress-insight="favorite-studio" onClick={() => onStudioSelect(insights.topStudio!.label)}>{insights.topStudio.label} · {insights.topStudio.count} 部</button> : <strong data-progress-insight="favorite-studio">—</strong>}</div></section></section></section>;
+  return <section className="private-summary" aria-label={m.summary.sectionAria}><div className="summary-heading"><h2>{m.summary.heading}</h2><p>{m.summary.localNote}</p></div><div className="summary-stats"><div className="summary-stat"><span>{m.summary.total}</span><strong>{works.length}<small>{m.summary.unitSuffix(works.length)}</small></strong></div><button type="button" className="summary-stat" onClick={() => onStatusSelect("watched")}><span>{m.summary.watched}</span><strong>{watched}<small>{m.summary.unitSuffix(watched)}</small></strong></button><button type="button" className="summary-stat" onClick={() => onStatusSelect("reviewed")}><span>{m.summary.reviewed}</span><strong>{reviewed}<small>{m.summary.unitSuffix(reviewed)}</small></strong></button><button type="button" className="summary-stat" onClick={() => onStatusSelect("recommended")}><span>{m.summary.recommended}</span><strong>{recommended}<small>{m.summary.unitSuffix(recommended)}</small></strong></button><button type="button" className="summary-stat" onClick={() => onStatusSelect("notInterested")}><span>{m.summary.notInterested}</span><strong>{notInterested}<small>{m.summary.unitSuffix(notInterested)}</small></strong></button></div><section className="progress-insights" aria-label={m.summary.insightsAria}><section className="completion-insight" data-progress-insight="completion"><button type="button" className="completion-ring" aria-label={m.summary.completionRingAria(works.length - watched)} onClick={() => onStatusSelect("unwatched")} style={{ background: `conic-gradient(var(--accent) ${insights.completion * 3.6}deg, var(--surface-hover) 0deg)` }}><span>{insights.completion}%</span><small>{m.summary.ringDone}</small></button><div><h3>{m.summary.completionHeading}</h3><p>{m.summary.watchedOf(insights.watchedCount, works.length)}</p><button type="button" className="insight-link" onClick={() => onStatusSelect("unwatched")}>{m.summary.viewUnwatched}</button></div></section><section className="preference-insight" data-progress-insight="genres"><div className="insight-heading"><h3>{m.summary.preferencesHeading}</h3><span>{insights.watchedCount === 0 ? m.summary.unlockHint : m.summary.basedOnWatched}</span></div>{insights.topGenres.length > 0 ? <div className="genre-insights">{insights.topGenres.map((genre) => <button key={genre.label} type="button" className="genre-insight" onClick={() => onGenreSelect(genre.label)}><span>{genre.label}</span><i><b style={{ width: `${genre.percentage}%` }} /></i><em>{m.summary.countWithUnit(genre.count)}</em></button>)}</div> : <p className="insight-empty">{m.summary.emptyWatched}</p>}<div className="insight-footer"><span>{m.summary.topStudio}</span>{insights.topStudio ? <button type="button" className="insight-studio-link" data-progress-insight="favorite-studio" onClick={() => onStudioSelect(insights.topStudio!.label)}>{m.summary.studioWithCount(insights.topStudio.label, insights.topStudio.count)}</button> : <strong data-progress-insight="favorite-studio">—</strong>}</div></section></section></section>;
 }
 
-function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) { return <button type="button" className="theme-toggle" data-theme-toggle aria-label={theme === "light" ? "切换至深色模式" : "切换至浅色模式"} onClick={onToggle}>{theme === "light" ? "深色模式" : "浅色模式"}</button>; }
+function LanguageToggle({ lang, onToggle }: { lang: Lang; onToggle: () => void }) {
+  const m = getMessages(lang);
+  return <button type="button" className="lang-toggle" data-lang-toggle lang={m.masthead.langToggleHtmlLang} aria-label={m.masthead.langToggleAria} onClick={onToggle}>{m.masthead.langToggleLabel}</button>;
+}
 
-function DesktopRow({ work, record, jumpTargetRef, onPatch, onOpen, onGenreSelect, onStudioSelect }: { work: RankedWork; record?: ProgressRecord; jumpTargetRef?: Ref<HTMLTableRowElement>; onPatch: (workId: string, patch: ProgressPatch) => Promise<void>; onOpen: (trigger: HTMLElement) => void; onGenreSelect: (genre: string) => void; onStudioSelect: (studio: string) => void }) { return <tr ref={jumpTargetRef} data-page-jump-target={jumpTargetRef ? work.workId : undefined} tabIndex={0} onClick={(event) => onOpen(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(event.currentTarget); } }}><td>{work.rank}</td><td><button type="button" className="work-title" onClick={(event) => { event.stopPropagation(); onOpen(event.currentTarget); }}><strong>{work.titleZh}</strong><span>{work.titleOriginal}</span></button><StudioLinks studios={work.studios} onSelect={onStudioSelect} /></td><td>{work.year}</td><td><GenreTags genres={work.genres} onSelect={onGenreSelect} /></td><td><ScoreBreakdown work={work} /></td><td><ProgressControls workId={work.workId} record={record} onPatch={onPatch} /></td></tr>; }
-function MobileRow({ work, record, jumpTargetRef, onPatch, onOpen, onGenreSelect, onStudioSelect }: { work: RankedWork; record?: ProgressRecord; jumpTargetRef?: Ref<HTMLDivElement>; onPatch: (workId: string, patch: ProgressPatch) => Promise<void>; onOpen: (trigger: HTMLElement) => void; onGenreSelect: (genre: string) => void; onStudioSelect: (studio: string) => void }) { return <div ref={jumpTargetRef} data-page-jump-target={jumpTargetRef ? work.workId : undefined} className="mobile-work-row"><button type="button" className="mobile-work-title" onClick={(event) => onOpen(event.currentTarget)}><span>#{work.rank}</span><strong>{work.titleZh}</strong><span>{work.year}</span></button><ProgressControls workId={work.workId} record={record} onPatch={onPatch} /><details><summary>展开公开资料</summary><div className="mobile-work-detail"><p>{work.titleOriginal}</p><StudioLinks studios={work.studios} onSelect={onStudioSelect} /><GenreTags genres={work.genres} onSelect={onGenreSelect} /><ScoreBreakdown work={work} /></div></details></div>; }
+function ThemeToggle({ theme, lang, onToggle }: { theme: Theme; lang: Lang; onToggle: () => void }) {
+  const m = getMessages(lang);
+  return <button type="button" className="theme-toggle" data-theme-toggle aria-label={theme === "light" ? m.masthead.themeToDarkAria : m.masthead.themeToLightAria} onClick={onToggle}>{theme === "light" ? m.masthead.themeToDark : m.masthead.themeToLight}</button>;
+}
 
-function StudioLinks({ studios, onSelect }: { studios: readonly string[]; onSelect: (studio: string) => void }) { return <span className="studio-links" aria-label="制作公司">{studios.map((studio) => <button key={studio} type="button" onClick={(event) => { event.stopPropagation(); onSelect(studio); }}>{studio}</button>)}</span>; }
+function DesktopRow({ work, record, lang, jumpTargetRef, onPatch, onOpen, onGenreSelect, onStudioSelect }: { work: RankedWork; record?: ProgressRecord; lang: Lang; jumpTargetRef?: Ref<HTMLTableRowElement>; onPatch: (workId: string, patch: ProgressPatch) => Promise<void>; onOpen: (trigger: HTMLElement) => void; onGenreSelect: (genre: string) => void; onStudioSelect: (studio: string) => void }) {
+  const { primaryTitle, secondaryTitle } = getDisplayTitles(work, lang);
+  return <tr ref={jumpTargetRef} data-page-jump-target={jumpTargetRef ? work.workId : undefined} tabIndex={0} onClick={(event) => onOpen(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(event.currentTarget); } }}><td>{work.rank}</td><td><button type="button" className="work-title" onClick={(event) => { event.stopPropagation(); onOpen(event.currentTarget); }}><strong>{primaryTitle}</strong>{secondaryTitle && <span lang={lang === "en" ? "zh-Hans" : undefined}>{secondaryTitle}</span>}</button><StudioLinks studios={work.studios} lang={lang} onSelect={onStudioSelect} /></td><td>{work.year}</td><td><GenreTags genres={work.genres} onSelect={onGenreSelect} /></td><td><ScoreBreakdown work={work} lang={lang} /></td><td><ProgressControls workId={work.workId} record={record} lang={lang} onPatch={onPatch} /></td></tr>;
+}
+
+function MobileRow({ work, record, lang, jumpTargetRef, onPatch, onOpen, onGenreSelect, onStudioSelect }: { work: RankedWork; record?: ProgressRecord; lang: Lang; jumpTargetRef?: Ref<HTMLDivElement>; onPatch: (workId: string, patch: ProgressPatch) => Promise<void>; onOpen: (trigger: HTMLElement) => void; onGenreSelect: (genre: string) => void; onStudioSelect: (studio: string) => void }) {
+  const m = getMessages(lang);
+  const { primaryTitle, secondaryTitle } = getDisplayTitles(work, lang);
+  return <div ref={jumpTargetRef} data-page-jump-target={jumpTargetRef ? work.workId : undefined} className="mobile-work-row"><button type="button" className="mobile-work-title" onClick={(event) => onOpen(event.currentTarget)}><span>#{work.rank}</span><strong>{primaryTitle}</strong><span>{work.year}</span></button><ProgressControls workId={work.workId} record={record} lang={lang} onPatch={onPatch} /><details><summary>{m.results.expandPublicDetails}</summary><div className="mobile-work-detail">{secondaryTitle && <p lang={lang === "en" ? "zh-Hans" : undefined}>{secondaryTitle}</p>}<StudioLinks studios={work.studios} lang={lang} onSelect={onStudioSelect} /><GenreTags genres={work.genres} onSelect={onGenreSelect} /><ScoreBreakdown work={work} lang={lang} /></div></details></div>;
+}
+
+function StudioLinks({ studios, lang, onSelect }: { studios: readonly string[]; lang: Lang; onSelect: (studio: string) => void }) {
+  const m = getMessages(lang);
+  return <span className="studio-links" aria-label={m.results.studiosAria}>{studios.map((studio) => <button key={studio} type="button" onClick={(event) => { event.stopPropagation(); onSelect(studio); }}>{studio}</button>)}</span>;
+}
+
 function GenreTags({ genres, onSelect }: { genres: readonly string[]; onSelect: (genre: string) => void }) { return <span className="genre-tags">{genres.map((genre) => <button key={genre} type="button" onClick={(event) => { event.stopPropagation(); onSelect(genre); }}>{genre}</button>)}</span>; }
-function ScoreBreakdown({ work }: { work: RankedWork }) { const { anilist, mal, bangumi } = work.sourceScores; return <span className="score-breakdown" title={`AniList ${anilist.score.toFixed(0)} / 100；MAL ${mal.score.toFixed(2)} / 10；Bangumi ${bangumi.score.toFixed(1)} / 10`}><strong>{work.compositeScore.toFixed(1)}</strong><small><span>Ani {anilist.score.toFixed(0)}</span><span>MAL {mal.score.toFixed(2)}</span><span>Bgm {bangumi.score.toFixed(1)}</span></small></span>; }
 
-function ProgressControls({ workId, record, onPatch }: { workId: string; record?: ProgressRecord; onPatch: (workId: string, patch: ProgressPatch) => Promise<void> }) {
-  const progress = record ?? emptyProgress(workId);
-  return <span className="progress-controls" aria-label="个人标记">{([['watched', '已看'], ['reviewed', '已评价'], ['recommended', '推荐'], ['notInterested', '不感兴趣']] as const).map(([key, label]) => <button key={key} type="button" className={progress[key] ? `progress-control is-active progress-control-${key}` : "progress-control"} data-progress-action={key} aria-pressed={progress[key]} onClick={(event) => { event.stopPropagation(); void onPatch(workId, { [key]: !progress[key] }); }}>{label}</button>)}</span>;
+function ScoreBreakdown({ work, lang }: { work: RankedWork; lang: Lang }) {
+  const m = getMessages(lang);
+  const { anilist, mal, bangumi } = work.sourceScores;
+  return <span className="score-breakdown" title={m.results.scoreTooltip(anilist.score, mal.score, bangumi.score)}><strong>{work.compositeScore.toFixed(1)}</strong><small><span>Ani {anilist.score.toFixed(0)}</span><span>MAL {mal.score.toFixed(2)}</span><span>Bgm {bangumi.score.toFixed(1)}</span></small></span>;
 }
 
-function WorkDialog({ work, record, onPatch, onClose, onGenreSelect, onStudioSelect }: { work: RankedWork; record?: ProgressRecord; onPatch: (workId: string, patch: ProgressPatch) => Promise<void>; onClose: () => void; onGenreSelect: (genre: string) => void; onStudioSelect: (studio: string) => void }) {
+function ProgressControls({ workId, record, lang, onPatch }: { workId: string; record?: ProgressRecord; lang: Lang; onPatch: (workId: string, patch: ProgressPatch) => Promise<void> }) {
+  const m = getMessages(lang);
+  const progress = record ?? emptyProgress(workId);
+  const controls: ReadonlyArray<readonly [keyof Pick<ProgressRecord, "watched" | "reviewed" | "recommended" | "notInterested">, string]> = [
+    ["watched", m.marks.watched],
+    ["reviewed", m.marks.reviewed],
+    ["recommended", m.marks.recommended],
+    ["notInterested", m.marks.notInterested],
+  ];
+  return <span className="progress-controls" aria-label={m.marks.ariaLabel}>{controls.map(([key, label]) => <button key={key} type="button" className={progress[key] ? `progress-control is-active progress-control-${key}` : "progress-control"} data-progress-action={key} aria-pressed={progress[key]} onClick={(event) => { event.stopPropagation(); void onPatch(workId, { [key]: !progress[key] }); }}>{label}</button>)}</span>;
+}
+
+function WorkDialog({ work, record, lang, onPatch, onClose, onGenreSelect, onStudioSelect }: { work: RankedWork; record?: ProgressRecord; lang: Lang; onPatch: (workId: string, patch: ProgressPatch) => Promise<void>; onClose: () => void; onGenreSelect: (genre: string) => void; onStudioSelect: (studio: string) => void }) {
+  const m = getMessages(lang);
+  const { primaryTitle, secondaryTitle } = getDisplayTitles(work, lang);
   const labelId = `work-detail-${work.workId}`;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const progress = record ?? emptyProgress(work.workId);
+  const controls: ReadonlyArray<readonly [keyof Pick<ProgressRecord, "watched" | "reviewed" | "recommended" | "notInterested">, string]> = [
+    ["watched", m.marks.watched],
+    ["reviewed", m.marks.reviewed],
+    ["recommended", m.marks.recommended],
+    ["notInterested", m.marks.notInterested],
+  ];
   useEffect(() => { const dialog = dialogRef.current; dialog?.showModal(); return () => { if (dialog?.open) dialog.close(); }; }, []);
-  return <dialog ref={dialogRef} aria-labelledby={labelId} onCancel={(event) => { event.preventDefault(); dialogRef.current?.close(); }} onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }} onClose={onClose}><div className="dialog-heading"><h2 id={labelId}>{work.titleZh}详情</h2><button type="button" aria-label="关闭详情" onClick={() => dialogRef.current?.close()}>×</button></div><p className="original-title">{work.titleOriginal}</p><dl className="work-facts"><div><dt>排名</dt><dd>{work.rank}</dd></div><div><dt>年份</dt><dd>{work.year}</dd></div><div><dt>制作</dt><dd><StudioLinks studios={work.studios} onSelect={onStudioSelect} /></dd></div><div><dt>类型</dt><dd><GenreTags genres={work.genres} onSelect={onGenreSelect} /></dd></div><div><dt>综合分</dt><dd><ScoreBreakdown work={work} /></dd></div></dl><fieldset className="private-progress"><legend>我的本地进度</legend>{([['watched', '已看'], ['reviewed', '已评价'], ['recommended', '推荐'], ['notInterested', '不感兴趣']] as const).map(([key, label]) => <label key={key}><input type="checkbox" checked={progress[key]} onChange={(event) => void onPatch(work.workId, { [key]: event.target.checked })} />{label}</label>)}<label className="progress-note">备注<textarea value={progress.note ?? ""} onChange={(event) => void onPatch(work.workId, { note: event.target.value })} /></label></fieldset></dialog>;
+  return <dialog ref={dialogRef} aria-labelledby={labelId} onCancel={(event) => { event.preventDefault(); dialogRef.current?.close(); }} onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }} onClose={onClose}><div className="dialog-heading"><h2 id={labelId}>{m.dialog.heading(primaryTitle)}</h2><button type="button" aria-label={m.dialog.closeAria} onClick={() => dialogRef.current?.close()}>×</button></div>{secondaryTitle && <p className="original-title" lang={lang === "en" ? "zh-Hans" : undefined}>{secondaryTitle}</p>}<dl className="work-facts"><div><dt>{m.dialog.rank}</dt><dd>{work.rank}</dd></div><div><dt>{m.dialog.year}</dt><dd>{work.year}</dd></div><div><dt>{m.dialog.studio}</dt><dd><StudioLinks studios={work.studios} lang={lang} onSelect={onStudioSelect} /></dd></div><div><dt>{m.dialog.genres}</dt><dd><GenreTags genres={work.genres} onSelect={onGenreSelect} /></dd></div><div><dt>{m.dialog.score}</dt><dd><ScoreBreakdown work={work} lang={lang} /></dd></div></dl><fieldset className="private-progress"><legend>{m.dialog.progressLegend}</legend>{controls.map(([key, label]) => <label key={key}><input type="checkbox" checked={progress[key]} onChange={(event) => void onPatch(work.workId, { [key]: event.target.checked })} />{label}</label>)}<label className="progress-note">{m.dialog.noteLabel}<textarea value={progress.note ?? ""} onChange={(event) => void onPatch(work.workId, { note: event.target.value })} /></label></fieldset></dialog>;
 }
 
 function emptyProgress(workId: string): ProgressRecord { return { workId, watched: false, reviewed: false, recommended: false, notInterested: false, updatedAt: "", revision: 0 }; }

@@ -40,6 +40,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN">
+      <head>
+        <link rel="stylesheet" href="/brand/pwe-matrix.css" />
+        <script src="/brand/pwe-matrix.js" defer />
+      </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
